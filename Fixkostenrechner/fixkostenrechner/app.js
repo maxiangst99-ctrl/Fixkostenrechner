@@ -2,7 +2,7 @@ import * as C from './calc.js';
 import * as V from './vault.js';
 import { h, icon, sheet, closeSheets, choose, toast, field, select, segmented, monthPicker, donut, columns } from './ui.js';
 
-const VERSION = '1.0';
+const VERSION = '1.1';
 const LOCK_MS = 2 * 60 * 1000;
 const root = document.getElementById('root');
 const html = document.documentElement;
@@ -166,7 +166,7 @@ function wipeAll() {
 const money = c => state.settings.hide ? '••••\u00a0€' : C.fmt(c);
 const num = (c, cls = '') => h('span', { class: 'num ' + cls }, money(c));
 const catOf = id => state.categories.find(c => c.id === id);
-const dot = c => h('span', { class: 'dot', css: { background: `var(--c${c.color})` } });
+const dot = c => h('span', { class: 'dot', css: { background: `var(--c${c.color})`, color: `var(--c${c.color})` } });
 const TABS = [['home', 'Übersicht', 'home'], ['fixed', 'Fixkosten', 'fixed'], ['spend', 'Ausgaben', 'spend'], ['settings', 'Einstellungen', 'gear']];
 const PARENT = { income: 'home', cats: 'settings' };
 
@@ -204,6 +204,7 @@ function home() {
     C.backupDue(state, today()) && !snoozed && h('section', { class: 'card notice', id: 'remind' }, h('b', null, 'Zeit für ein Backup'),
       h('p', null, state.settings.lastBackup ? `Das letzte ist vom ${C.deDate(state.settings.lastBackup)}.` : 'Du hast noch keins. Geht das Handy verloren, sind die Daten sonst weg.'),
       h('div', { class: 'btns' }, h('button', { class: 'btn main', onclick: exportBackup }, 'Jetzt sichern'), h('button', { class: 'btn', onclick: () => { snoozed = true; render(); } }, 'Später'))),
+    wageMissing() && h('section', { class: 'card notice', id: 'wage' }, h('b', null, `Lohn für ${C.monthName(month)} fehlt noch`), h('button', { class: 'btn main', onclick: () => incomeSheet() }, 'Lohn eintragen')),
     h('section', { class: 'hero' }, h('p', { class: 'muted' }, s.rest < 0 ? 'Restbetrag (im Minus)' : 'Restbetrag'),
       h('p', { id: 'rest', class: `big num ${text.length > 11 ? 'long' : ''} ${s.rest < 0 ? 'neg' : ''}` }, text)),
     h('section', { class: 'card ledger' },
@@ -212,11 +213,16 @@ function home() {
       line(null, 'Verfügbar nach Fixkosten', money(s.available), null, 'sum'),
       line('k-oth', 'Sonstige Ausgaben', minus(s.other), 'spend'),
       line(null, 'Fixkostenquote', C.fmtQuota(s.quota))),
-    !state.incomes.length && h('section', { class: 'card empty' }, h('p', null, 'Trag zuerst dein Einkommen ein. Gehalt wird danach jeden Monat übernommen.'), h('button', { class: 'btn main', onclick: () => incomeSheet() }, 'Einkommen eintragen')),
     h('section', { class: 'card' }, h('h2', null, 'Ausgaben nach Kategorien'), used ? ring(s) : h('p', { class: 'muted' }, 'In diesem Monat gibt es noch keine Fixkosten oder Ausgaben.')),
     budgets(s),
     h('section', { class: 'card' }, h('h2', null, 'Letzte 6 Monate'), history()),
   ];
+}
+// Der Lohn wird pro Monat eingetragen. Fehlt er im gewählten Monat, erinnert die Übersicht daran.
+const isOnce = i => i.start === i.end;
+function wageMissing() {
+  const now = state.incomes.filter(i => C.incomeAt(i, month));
+  return !now.some(isOnce) && (!now.length || state.incomes.some(isOnce));
 }
 function ring(s) {
   const parts = state.categories.map(c => ({ ...c, cents: s.byCat.get(c.id) || 0 })).filter(p => p.cents > 0);
@@ -254,7 +260,7 @@ function incomeView() {
   return [
     h('button', { class: 'link backlink', onclick: () => go('home') }, '‹ Übersicht'),
     h('div', { class: 'total' }, h('span', null, 'Einkommen'), h('b', { class: 'num' }, money(C.summary(state, month).income))),
-    h('button', { class: 'btn main', onclick: () => incomeSheet() }, 'Einkommen hinzufügen'),
+    h('button', { class: 'btn main', onclick: () => incomeSheet() }, wageMissing() ? `Lohn für ${C.monthName(month)} eintragen` : 'Einkommen hinzufügen'),
     list.length ? h('section', { class: 'card list' }, list.map(({ i, v }) => h('button', { class: 'row', onclick: () => incomeSheet(i) },
       h('span', { class: 'lab' }, v.name, h('small', null, i.start === i.end ? 'einmalig' : v.changed ? 'nur diesen Monat angepasst' : 'jeden Monat')), num(v.cents))))
       : h('section', { class: 'card empty' }, h('p', { class: 'muted' }, 'Für diesen Monat ist kein Einkommen eingetragen.')),
@@ -271,15 +277,15 @@ const nameField = value => h('input', { type: 'text', maxlength: 60, autocomplet
 
 function incomeSheet(item) {
   const m = month, cur = item && C.incomeAt(item, m), once = item && item.start === item.end;
-  const name = nameField(cur?.name), amt = amountField(cur?.cents);
-  let mode = !item ? 'all' : cur.changed ? 'one' : 'all';
+  const name = nameField(item ? cur?.name : wageMissing() ? 'Lohn' : ''), amt = amountField(cur?.cents);
+  let mode = !item || cur.changed ? 'one' : 'all'; // neues Einkommen gilt nur für den gewählten Monat
   const nameHint = h('small', null, '');
   const sync = () => { if (item && !once) { name.disabled = mode === 'one'; } };
   sync();
   sheet(item ? 'Einkommen bearbeiten' : 'Einkommen hinzufügen', [
     amt.el, h('label', { class: 'field' }, h('span', null, 'Name'), name, nameHint),
     !once && h('div', { class: 'field' }, h('span', { class: 'flabel' }, 'Gilt'),
-      segmented('mode', [['all', item ? `ab ${C.monthName(m)}` : 'jeden Monat'], ['one', `nur ${C.monthName(m)}`]], mode, v => { mode = v; sync(); })),
+      segmented('mode', [['one', `nur ${C.monthName(m)}`], ['all', item ? `ab ${C.monthName(m)}` : 'jeden Monat gleich']], mode, v => { mode = v; sync(); })),
   ], {
     extra: item && h('button', { type: 'button', class: 'btn bad', onclick: () => deleteIncome(item, m) }, 'Löschen'),
     save: fail => {
