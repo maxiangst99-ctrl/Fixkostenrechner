@@ -1,7 +1,7 @@
 // Legt alle App-Dateien auf dem Handy ab und liefert sie danach ohne Netz aus.
 // Nach jeder Änderung an einer Datei die Versionsnummer erhöhen.
 const PREFIX = 'fixkostenrechner-';
-const CACHE = PREFIX + 'v2';
+const CACHE = PREFIX + 'v3';
 const FILES = ['./', 'index.html', 'style.css', 'neon.css', 'calc.js', 'vault.js', 'ui.js', 'app.js', 'manifest.webmanifest',
   'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'apple-touch-icon.png'];
 const allowed = new Set(FILES.map(f => new URL(f, self.registration.scope).href));
